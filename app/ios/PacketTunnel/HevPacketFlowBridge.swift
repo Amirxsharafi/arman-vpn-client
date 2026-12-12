@@ -1,6 +1,7 @@
 import Foundation
 import NetworkExtension
 import Darwin
+import HevSocks5Tunnel
 
 /// Bridges NetworkExtension packet flow to Hev using a Unix datagram socket pair.
 /// Each datagram starts with a four-byte network-order address-family prefix.
