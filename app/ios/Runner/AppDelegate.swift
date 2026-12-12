@@ -39,11 +39,11 @@ import NetworkExtension
     }
 
     private func ensureVPN(result: @escaping FlutterResult) {
-        NEVPNManager.loadAllFromPreferences { managers, error in
+        NETunnelProviderManager.loadAllFromPreferences { managers, error in
             if let error { result(FlutterError(code: "vpn_preferences", message: error.localizedDescription, details: nil)); return }
             let manager = managers?.first(where: {
                 ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == self.packetTunnelBundleIdentifier
-            }) ?? NEVPNManager()
+            }) ?? NETunnelProviderManager()
             let tunnel = NETunnelProviderProtocol()
             tunnel.providerBundleIdentifier = self.packetTunnelBundleIdentifier
             tunnel.serverAddress = "Arman VPN"
@@ -71,7 +71,7 @@ import NetworkExtension
     }
 
     private func sendProviderMessage(_ message: [String: Any], result: @escaping FlutterResult) {
-        NEVPNManager.loadAllFromPreferences { managers, error in
+        NETunnelProviderManager.loadAllFromPreferences { managers, error in
             if let error { result(FlutterError(code: "vpn_preferences", message: error.localizedDescription, details: nil)); return }
             guard let manager = managers?.first(where: {
                 ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == self.packetTunnelBundleIdentifier
