@@ -46,6 +46,9 @@ end
 runner.build_configurations.each do |config|
   config.build_settings["PRODUCT_BUNDLE_IDENTIFIER"] = "com.armanvpn.client"
   config.build_settings["CODE_SIGN_ENTITLEMENTS"] = "Runner/Runner.entitlements"
+  # The Runner App Intents metadata phase can form a dependency cycle with an
+  # embedded Network Extension during unsigned simulator builds.
+  config.build_settings["ENABLE_APP_INTENTS_METADATA_GENERATION"] = "NO"
 end
 
 unless runner.dependencies.any? { |dependency| dependency.target == target }
