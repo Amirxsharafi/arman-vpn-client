@@ -68,6 +68,11 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 build_one iphoneos arm64 -miphoneos-version-min=15.0 ios-arm64
 build_one iphonesimulator arm64 -mios-simulator-version-min=15.0 simulator-arm64
+build_one iphonesimulator x86_64 -mios-simulator-version-min=15.0 simulator-x86_64
+xcrun lipo -create \
+  "$OUT/lib-simulator-arm64/libhev-socks5-tunnel.a" \
+  "$OUT/lib-simulator-x86_64/libhev-socks5-tunnel.a" \
+  -output "$OUT/lib-simulator-universal.a"
 
 # Publish a small, stable C interface for the Swift Packet Tunnel extension.
 # Keep the public header independent of Hev's internal headers.
@@ -84,7 +89,7 @@ MODULE
 xcodebuild -create-xcframework \
   -library "$OUT/lib-ios-arm64/libhev-socks5-tunnel.a" \
   -headers "$OUT/Headers" \
-  -library "$OUT/lib-simulator-arm64/libhev-socks5-tunnel.a" \
+  -library "$OUT/lib-simulator-universal.a" \
   -headers "$OUT/Headers" \
   -output "$OUT/HevSocks5Tunnel.xcframework"
 
