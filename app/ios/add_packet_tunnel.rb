@@ -46,9 +46,23 @@ end
 runner.build_configurations.each do |config|
   config.build_settings["PRODUCT_BUNDLE_IDENTIFIER"] = "com.armanvpn.client"
   config.build_settings["CODE_SIGN_ENTITLEMENTS"] = "Runner/Runner.entitlements"
-  # The Runner App Intents metadata phase can form a dependency cycle with an
-  # embedded Network Extension during unsigned simulator builds.
-  config.build_settings["ENABLE_APP_INTENTS_METADATA_GENERATION"] = "NO"
+end
+
+# Xcode 26's generated App Intents metadata phase creates a dependency cycle
+# when Runner embeds a Network Extension: extension copy -> Thin Binary ->
+# Runner Info.plist -> ExtractAppIntentsMetadata -> extension copy. The VPN
+# app does not declare App Intents, so remove only that generated phase.
+runner.build_phases.dup.each do |phase|
+  next unless phase.is_a?(Xcodeproj::Project::Object::PBXShellScriptBuildPhase)
+
+  script = phase.shell_script.to_s
+  phase_name = phase.display_name.to_s
+  if phase_name.match?(/Extract App Intents Metadata/i) ||
+     script.match?(/extractAppIntentsMetadata|AppIntentsSSUTraining|ENABLE_APP_INTENTS_METADATA_GENERATION/i)
+    runner.build_phases.delete(phase)
+    project.objects.delete(phase)
+    puts "Removed Xcode-generated phase: #{phase_name}"
+  end
 end
 
 unless runner.dependencies.any? { |dependency| dependency.target == target }
