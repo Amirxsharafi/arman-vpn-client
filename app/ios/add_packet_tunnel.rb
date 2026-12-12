@@ -1,0 +1,60 @@
+require "xcodeproj"
+
+project_path = File.join(__dir__, "Runner.xcodeproj")
+project = Xcodeproj::Project.open(project_path)
+runner = project.targets.find { |target| target.name == "Runner" }
+raise "Runner target not found in #{project_path}" unless runner
+
+target = project.targets.find { |item| item.name == "PacketTunnel" }
+unless target
+  target = project.new_target(:app_extension, "PacketTunnel", :ios, "15.0")
+end
+
+packet_group = project.main_group.find_subpath("PacketTunnel", true)
+packet_group.set_path("PacketTunnel")
+%w[PacketTunnelProvider.swift].each do |name|
+  path = "PacketTunnel/#{name}"
+  packet_group.new_file(path) unless packet_group.files.any? { |file| file.path == path }
+end
+
+framework_path = "Frameworks/HevSocks5Tunnel.xcframework"
+framework_ref = project.frameworks_group.files.find { |file| file.path == framework_path }
+framework_ref ||= project.frameworks_group.new_file(framework_path)
+target.frameworks_build_phase.add_file_reference(framework_ref, true) unless
+  target.frameworks_build_phase.files_references.include?(framework_ref)
+
+target.build_configurations.each do |config|
+  settings = config.build_settings
+  settings["PRODUCT_NAME"] = "PacketTunnel"
+  settings["PRODUCT_BUNDLE_IDENTIFIER"] = "com.armanvpn.client.PacketTunnel"
+  settings["INFOPLIST_FILE"] = "PacketTunnel/Info.plist"
+  settings["GENERATE_INFOPLIST_FILE"] = "NO"
+  settings["CODE_SIGN_ENTITLEMENTS"] = "PacketTunnel/PacketTunnel.entitlements"
+  settings["SWIFT_VERSION"] = "5.0"
+  settings["IPHONEOS_DEPLOYMENT_TARGET"] = "15.0"
+  settings["TARGETED_DEVICE_FAMILY"] = "1,2"
+  settings["APPLICATION_EXTENSION_API_ONLY"] = "YES"
+  settings["SKIP_INSTALL"] = "YES"
+  settings["CODE_SIGNING_ALLOWED"] = "NO"
+  settings["FRAMEWORK_SEARCH_PATHS"] = ["$(inherited)", "$(PROJECT_DIR)/Frameworks"]
+end
+
+runner.build_configurations.each do |config|
+  config.build_settings["PRODUCT_BUNDLE_IDENTIFIER"] = "com.armanvpn.client"
+end
+
+unless runner.dependencies.any? { |dependency| dependency.target == target }
+  runner.add_dependency(target)
+end
+embed = runner.copy_files_build_phases.find { |phase| phase.name == "Embed App Extensions" }
+unless embed
+  embed = runner.new_copy_files_build_phase("Embed App Extensions")
+  embed.dst_subfolder_spec = "13"
+end
+unless embed.files_references.include?(target.product_reference)
+  build_file = embed.add_file_reference(target.product_reference, true)
+  build_file.settings = { "ATTRIBUTES" => ["CodeSignOnCopy", "RemoveHeadersOnCopy"] }
+end
+
+project.save
+puts "Added PacketTunnel extension target to #{project_path}"
