@@ -30,6 +30,13 @@ final class HevPacketFlowBridge {
         }
         hevFD = descriptors[0]
         flowFD = descriptors[1]
+        let currentFlags = fcntl(flowFD, F_GETFL)
+        guard currentFlags >= 0, fcntl(flowFD, F_SETFL, currentFlags | O_NONBLOCK) == 0 else {
+            let error = errno
+            close(hevFD); close(flowFD)
+            hevFD = -1; flowFD = -1
+            throw BridgeError.socketPairFailed(error)
+        }
         runnerStarted = true
 
         let source = DispatchSource.makeReadSource(fileDescriptor: flowFD, queue: queue)
@@ -37,7 +44,7 @@ final class HevPacketFlowBridge {
         readSource = source
         source.resume()
 
-        queue.async { [weak self] in
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             let bytes = Array(configuration.utf8)
             bytes.withUnsafeBufferPointer { buffer in
