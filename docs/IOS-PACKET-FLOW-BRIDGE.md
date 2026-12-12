@@ -19,8 +19,10 @@ the iOS tunnel is already working.
   in network byte order.
 - The macOS tunnel implementation itself creates a macOS utun socket only
   when `TARGET_OS_OSX` is true. On iOS, its local `hev_tunnel_open`
-  implementation is a stub. Therefore the iOS extension must always supply
-  its own descriptor; it must not ask hev to create a utun interface.
+  implementation is a stub that returns descriptor `0`, not a useful tunnel.
+  Therefore the iOS extension must always pass a valid external descriptor
+  (`tun_fd >= 0`) to the public entry point; it must never let hev create its
+  own tunnel or fall back to `tun_fd = -1`.
 - The vendored `hev-task-system` already contains an Apple build script with
   iPhoneOS arm64 and iPhone simulator targets. This is a useful starting
   point, but it only builds that dependency; it does not build the complete
@@ -28,12 +30,19 @@ the iOS tunnel is already working.
 
 ## Proposed data plane
 
-Use a Unix datagram socket pair owned by the Packet Tunnel extension:
+Use a Unix datagram socket pair owned by the Packet Tunnel extension. A new
+`build-ios.sh` script now attempts to compile the complete vendored hev,
+lwIP, yaml and task-system sources into device and simulator static libraries
+and package them as `HevSocks5Tunnel.xcframework`; the GitHub Actions workflow
+runs this build and uploads the result. The first run is queued, so the script
+is not yet validated.
 
 1. Create a nonblocking `AF_UNIX / SOCK_DGRAM` socket pair in the extension.
 2. Pass one endpoint to `hev_socks5_tunnel_main_from_str` as `tun_fd`.
    The hev runner executes on a dedicated background thread and blocks until
-   `hev_socks5_tunnel_quit` is called.
+   `hev_socks5_tunnel_quit` is called. Since `tun_fd` is externally supplied,
+   hev's `tunnel_fini` does not close it; the Swift owner closes both socket
+   descriptors after the runner has fully returned.
 3. Keep the other endpoint in the Swift provider. Read IP packets from
    `NEPacketTunnelFlow.readPackets`; for each packet, prepend the four-byte
    address-family value and send one datagram to hev.
