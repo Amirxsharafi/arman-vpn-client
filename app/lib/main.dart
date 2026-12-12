@@ -9,6 +9,7 @@ import 'core/core_api.dart';
 import 'core/core_controller.dart';
 import 'core/updates.dart';
 import 'core/core_process.dart';
+import 'core/ios_core.dart';
 import 'core/ports.dart';
 import 'core/tun_service.dart';
 import 'desktop/desktop_integration.dart';
@@ -21,6 +22,7 @@ import 'ui/app.dart';
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   if (Platform.isAndroid) return runAndroid();
+  if (Platform.isIOS) return runIOS();
   final dataDir = CoreLocator.dataDir(args);
   final settings = await AppSettings.load(dataDir);
   final process = CoreProcess(
@@ -98,4 +100,25 @@ Future<void> runAndroid() async {
   );
   Updates.start(core, settings);
   runApp(VpnApp(core: core, settings: settings));
+}
+
+
+/// iOS: the system Packet Tunnel owns the Go core in its extension process.
+/// The Flutter app reaches the same authenticated dashboard over loopback.
+Future<void> runIOS() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final dataDir = await IOSCore.dataDir();
+  final settings = await AppSettings.load(dataDir);
+  final core = CoreController(
+    IOSCore(dataDir).connect,
+    turnOn: IOSCore.setOn,
+  )..start();
+  AppLifecycleListener(
+    onResume: core.retryNow,
+    onShow: () => core.onScreen = true,
+    onHide: () => core.onScreen = false,
+  );
+  final navigatorKey = GlobalKey<NavigatorState>();
+  Updates.start(core, settings);
+  runApp(VpnApp(core: core, settings: settings, navigatorKey: navigatorKey));
 }
