@@ -48,23 +48,6 @@ runner.build_configurations.each do |config|
   config.build_settings["CODE_SIGN_ENTITLEMENTS"] = "Runner/Runner.entitlements"
 end
 
-# Xcode 26's generated App Intents metadata phase creates a dependency cycle
-# when Runner embeds a Network Extension: extension copy -> Thin Binary ->
-# Runner Info.plist -> ExtractAppIntentsMetadata -> extension copy. The VPN
-# app does not declare App Intents, so remove only that generated phase.
-runner.build_phases.dup.each do |phase|
-  next unless phase.is_a?(Xcodeproj::Project::Object::PBXShellScriptBuildPhase)
-
-  script = phase.shell_script.to_s
-  phase_name = phase.display_name.to_s
-  if phase_name.match?(/Extract App Intents Metadata/i) ||
-     script.match?(/extractAppIntentsMetadata|AppIntentsSSUTraining|ENABLE_APP_INTENTS_METADATA_GENERATION/i)
-    runner.build_phases.delete(phase)
-    project.objects.delete(phase)
-    puts "Removed Xcode-generated phase: #{phase_name}"
-  end
-end
-
 unless runner.dependencies.any? { |dependency| dependency.target == target }
   runner.add_dependency(target)
 end
@@ -76,6 +59,17 @@ end
 unless embed.files_references.include?(target.product_reference)
   build_file = embed.add_file_reference(target.product_reference, true)
   build_file.settings = { "ATTRIBUTES" => ["CodeSignOnCopy", "RemoveHeadersOnCopy"] }
+end
+
+# Flutter's Thin Binary phase must run after the app-extension copy phase.
+# Otherwise Xcode 15+ can form a cycle through ExtractAppIntentsMetadata.
+thin_binary_index = runner.build_phases.index do |phase|
+  phase.is_a?(Xcodeproj::Project::Object::PBXShellScriptBuildPhase) &&
+    phase.name == "Thin Binary"
+end
+if thin_binary_index
+  runner.build_phases.delete(embed)
+  runner.build_phases.insert(thin_binary_index, embed)
 end
 
 project.save
