@@ -1,6 +1,6 @@
 # iOS port: architecture and implementation plan
 
-Status: discovery complete; implementation has not started. This document records what is present in the Android/Flutter/Go source and the work required for a real iOS VPN client. It deliberately does not claim that an iOS build or tunnel already works.
+Status: discovery complete; iOS simulator CI is running. No iOS VPN tunnel is implemented yet. This document records what is present in the Android/Flutter/Go source and the work required for a real iOS VPN client. It deliberately does not claim that an iOS build or tunnel already works.
 
 ## Repository baseline
 
@@ -14,8 +14,8 @@ Status: discovery complete; implementation has not started. This document record
 
 1. **Flutter iOS Runner**: host the existing Flutter UI and a platform adapter. The current `main.dart` falls through to `CoreProcess` on non-Android platforms, which is not an iOS runtime strategy; add an explicit iOS startup path before enabling an iOS target.
 2. **Packet Tunnel extension**: add a separate `NEPacketTunnelProvider` target. It must configure `NEPacketTunnelNetworkSettings`, own the packet tunnel lifecycle, and use `NEPacketTunnelFlow` for packet reads/writes. This is the only supported app architecture for carrying device-wide traffic as a VPN on iOS.
-3. **Packet adapter**: implement and test a packetFlow-to-proxy data plane. Android's TUN file-descriptor interface and the existing hev adapter cannot simply be reused as-is: Network Extension exposes packet arrays, not the Android TUN descriptor. A deliberate packet/IP stack bridge is required for TCP, UDP, DNS, MTU, IPv4 and IPv6 behavior.
-4. **Go core binding**: assess and build the `core/mobile` package for iOS with gomobile/XCFramework. Its exported lifecycle/status methods are a promising reuse point, but an iOS build has not yet been verified. Review CGO/native dependencies and WARP availability separately.
+3. **Packet adapter**: implement and test a packetFlow-to-proxy data plane. Android's TUN file-descriptor interface and the existing hev adapter cannot simply be reused as-is: Network Extension exposes packet arrays, not the Android TUN descriptor. A deliberate packet/IP stack bridge is required for TCP, UDP, DNS, MTU, IPv4 and IPv6 behavior. The Go core already contains shared FakeDNS and SOCKS5 relay primitives, but `core/internal/service` currently enables TUN only through host-specific integrations; do not treat those primitives as a complete packet adapter.
+4. **Go core binding**: assess and build the `core/mobile` package for iOS with gomobile/XCFramework. Its exported lifecycle/status methods are a promising reuse point, but an iOS build has not yet been verified. The current `mobile.Start` path is Android-oriented: it calls `useAndroidRoots` (a no-op off Android), writes Android-specific `tun2socks.yml` through `TunConfig`, and assumes the host supplies the tunnel. Split generic daemon lifecycle from Android TUN setup before exposing an iOS framework. `pidfd_other.go` already supplies a non-Android stub for the Android-only pidfd hook. Review CGO/native dependencies and WARP availability separately.
 5. **App/extension coordination**: use `NETunnelProviderManager` and provider messages for start/stop/status/configuration. Use an App Group only for data that must be shared; define ownership and locking for core data, logs, accounts and local API credentials. Never put signing keys or user secrets in the repository.
 6. **Build and signing**: add macOS CI for simulator compilation first, then device/archive workflows. A simulator build does not prove a device-installable VPN. A device build needs the Network Extension capability, provisioning profiles and matching entitlements; distribution generally needs Apple Developer Program signing.
 
@@ -35,7 +35,7 @@ Status: discovery complete; implementation has not started. This document record
 ## Milestones
 
 - [x] Inspect the Flutter entry point, Android VPN service, Go mobile entry points, dashboard API, and macOS TUN implementation.
-- [ ] Add and commit a generated Flutter iOS Runner target; make the shared UI compile for the iOS simulator.
+- [ ] Confirm the first CI run's Dart analysis and unsigned simulator build; then commit a generated Flutter iOS Runner target and make the shared UI compile for the iOS simulator.
 - [ ] Add the Packet Tunnel extension target, entitlements, provider configuration, and a lifecycle-only smoke test.
 - [ ] Implement a packetFlow data plane and test DNS/TCP/UDP behavior before connecting it to the production core.
 - [ ] Build and integrate the iOS Go framework; start/stop the daemon safely in the extension process.
