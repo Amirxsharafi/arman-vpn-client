@@ -1,6 +1,6 @@
 # iOS port: architecture and implementation plan
 
-Status: discovery complete; iOS simulator CI is running. No iOS VPN tunnel is implemented yet. This document records what is present in the Android/Flutter/Go source and the work required for a real iOS VPN client. It deliberately does not claim that an iOS build or tunnel already works.
+Status: discovery complete; the first unsigned iOS simulator build and Dart analysis both passed in GitHub Actions. The generated simulator app was uploaded as `arman-vpn-ios-simulator` (artifact ID `16617326530`, retained for 7 days). No iOS VPN tunnel is implemented yet. This document records what is present in the Android/Flutter/Go source and the work required for a real iOS VPN client. It deliberately distinguishes a compiling Flutter shell from a working VPN.
 
 ## Repository baseline
 
@@ -35,7 +35,8 @@ Status: discovery complete; iOS simulator CI is running. No iOS VPN tunnel is im
 ## Milestones
 
 - [x] Inspect the Flutter entry point, Android VPN service, Go mobile entry points, dashboard API, and macOS TUN implementation.
-- [ ] Confirm the first CI run's Dart analysis and unsigned simulator build; then commit a generated Flutter iOS Runner target and make the shared UI compile for the iOS simulator.
+- [x] Confirm the first CI run's Dart analysis and unsigned simulator build; both passed. The generated Flutter iOS Runner target is currently created in CI rather than committed.
+- [ ] Commit a reproducible iOS Runner host project and verify a clean checkout can build it without relying on an ephemeral generated target.
 - [ ] Add the Packet Tunnel extension target, entitlements, provider configuration, and a lifecycle-only smoke test.
 - [ ] Implement a packetFlow data plane and test DNS/TCP/UDP behavior before connecting it to the production core.
 - [ ] Build and integrate the iOS Go framework; start/stop the daemon safely in the extension process.
