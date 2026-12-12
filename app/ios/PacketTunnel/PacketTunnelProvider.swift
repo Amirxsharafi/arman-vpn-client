@@ -35,7 +35,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             return
         }
 
-        if !on {
+        if on && bridge != nil {\n            completionHandler?(Data("ok".utf8))\n            return\n        }\n\n        if !on {
             bridge?.stop()
             bridge = nil
             MobileCloseTunListener()
