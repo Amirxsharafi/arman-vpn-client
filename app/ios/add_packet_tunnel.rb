@@ -12,7 +12,7 @@ end
 
 packet_group = project.main_group.find_subpath("PacketTunnel", true)
 packet_group.set_path("PacketTunnel")
-%w[PacketTunnelProvider.swift].each do |name|
+%w[PacketTunnelProvider.swift HevPacketFlowBridge.swift].each do |name|
   path = name
   file_ref = packet_group.files.find { |file| file.path == path }
   file_ref ||= packet_group.new_file(path)
