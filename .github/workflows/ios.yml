@@ -76,6 +76,12 @@ jobs:
       - name: Analyze Dart sources
         working-directory: app
         run: flutter analyze
+      - name: Add the native Packet Tunnel extension
+        run: |
+          gem install xcodeproj --no-document
+          mkdir -p app/ios/Frameworks
+          cp -R "$RUNNER_TEMP/HevSocks5Tunnel/HevSocks5Tunnel.xcframework" app/ios/Frameworks/
+          ruby app/ios/add_packet_tunnel.rb
       - name: Build unsigned iOS simulator app
         working-directory: app
         run: flutter build ios --simulator --no-codesign
