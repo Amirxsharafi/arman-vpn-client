@@ -54,6 +54,15 @@ jobs:
           path: ${{ runner.temp }}/ArmanCore.xcframework
           if-no-files-found: error
           retention-days: 7
+      - name: Build the native hev tunnel for iOS
+        run: bash app/android/hev-socks5-tunnel/build-ios.sh "$RUNNER_TEMP/HevSocks5Tunnel"
+      - name: Upload the native hev framework
+        uses: actions/upload-artifact@v4
+        with:
+          name: arman-vpn-ios-hev-framework
+          path: ${{ runner.temp }}/HevSocks5Tunnel/HevSocks5Tunnel.xcframework
+          if-no-files-found: error
+          retention-days: 7
       - name: Generate the Flutter iOS host project
         working-directory: app
         run: flutter create --platforms=ios --project-name arman_vpn .
