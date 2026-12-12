@@ -23,6 +23,7 @@ build_one() {
     "-I$LWIP/src/include"
     "-I$LWIP/src/ports/include"
     "-I$TASK/include"
+    "-I$TASK/src"
   )
   local -a flags=(
     -O2 -fPIC -fvisibility=hidden
