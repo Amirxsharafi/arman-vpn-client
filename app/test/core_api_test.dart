@@ -321,6 +321,10 @@ void main() {
         '/Users/u/Library/Application Support/Arman VPN',
       );
       expect(
+        dir(os: 'ios', env: {'HOME': '/var/mobile/Containers/Data/Application/test'}),
+        '/var/mobile/Containers/Data/Application/test/Library/Application Support/Arman VPN',
+      );
+      expect(
         dir(os: 'linux', env: {'HOME': '/home/u'}),
         '/home/u/.local/share/arman-vpn',
       );
