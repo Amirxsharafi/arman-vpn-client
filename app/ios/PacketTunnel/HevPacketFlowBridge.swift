@@ -1,7 +1,18 @@
 import Foundation
 import NetworkExtension
 import Darwin
-import HevSocks5Tunnel
+
+// Bind directly to the stable C ABI. This avoids depending on Xcode's
+// generated Clang module map for a static-library XCFramework.
+@_silgen_name("hev_socks5_tunnel_main_from_str")
+private func hevTunnelMainFromString(
+    _ configuration: UnsafePointer<UInt8>?,
+    _ length: UInt32,
+    _ tunnelFD: Int32
+) -> Int32
+
+@_silgen_name("hev_socks5_tunnel_quit")
+private func hevTunnelQuit()
 
 /// Bridges NetworkExtension packet flow to Hev using a Unix datagram socket pair.
 /// Each datagram starts with a four-byte network-order address-family prefix.
@@ -49,7 +60,7 @@ final class HevPacketFlowBridge {
             guard let self else { return }
             let bytes = Array(configuration.utf8)
             bytes.withUnsafeBufferPointer { buffer in
-                _ = hev_socks5_tunnel_main_from_str(buffer.baseAddress, UInt32(buffer.count), self.hevFD)
+                _ = hevTunnelMainFromString(buffer.baseAddress, UInt32(buffer.count), self.hevFD)
             }
             self.stopped.signal()
         }
@@ -110,7 +121,7 @@ final class HevPacketFlowBridge {
     func stop() {
         guard runnerStarted, !stopping else { return }
         stopping = true
-        hev_socks5_tunnel_quit()
+        hevTunnelQuit()
         _ = stopped.wait(timeout: .now() + 3)
         readSource?.cancel()
         readSource = nil
