@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -105,8 +106,13 @@ func Start(dataDir string, on bool) error {
 	// on the API port before this run has bound it; Run writes a new one
 	// once it has.
 	_ = os.Remove(paths.LocalToken)
-	tunConfigFile = filepath.Join(paths.Dir, "tun2socks.yml")
-	_ = os.Remove(tunConfigFile)
+	tunConfigFile = ""
+	// hev-socks5-tunnel and its YAML file are Android-specific. iOS uses
+	// Network Extension packetFlow and must provide its own packet adapter.
+	if runtime.GOOS == "android" {
+		tunConfigFile = filepath.Join(paths.Dir, "tun2socks.yml")
+		_ = os.Remove(tunConfigFile)
+	}
 	// What the app's in-app updates of 1.0.6 downloaded: nothing removes it
 	// now that the app no longer installs updates.
 	_ = os.RemoveAll(filepath.Join(paths.Dir, "update"))
@@ -354,6 +360,9 @@ func TunMTU() int32 {
 // the app runs the library with it (Tun2Socks.kt). The app must exclude itself
 // from the VPN, so the core's own connections do not loop back into it.
 func TunConfig(mtu int32) (string, error) {
+	if runtime.GOOS != "android" {
+		return "", errors.New("hev tun configuration is only available on Android")
+	}
 	if m := TunMTU(); m > 0 {
 		mtu = m
 	}
