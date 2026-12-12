@@ -48,14 +48,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
         MobileSetOn(true)
         var coreError: NSError?
-        let socksConfig = MobileTunSocksConfig(1280, &coreError)
+        let configuredMTU = MobileTunMTU()\n        let mtu = configuredMTU > 0 ? configuredMTU : 1280\n        let socksConfig = MobileTunSocksConfig(mtu, &coreError)
         if let coreError {
             MobileSetOn(false)
             completionHandler?(Data(coreError.localizedDescription.utf8))
             return
         }
 
-        setTunnelNetworkSettings(makeNetworkSettings()) { [weak self] error in
+        setTunnelNetworkSettings(makeNetworkSettings(mtu: Int(mtu))) { [weak self] error in
             guard let self else {
                 MobileStop()
                 completionHandler?(Data("provider unavailable".utf8))
@@ -90,7 +90,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         setTunnelNetworkSettings(nil) { _ in completionHandler() }
     }
 
-    private func makeNetworkSettings() -> NEPacketTunnelNetworkSettings {
+    private func makeNetworkSettings(mtu: Int) -> NEPacketTunnelNetworkSettings {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
         let ipv4 = NEIPv4Settings(addresses: ["198.18.0.1"], subnetMasks: ["255.255.0.0"])
         ipv4.includedRoutes = [NEIPv4Route.default()]
@@ -99,7 +99,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         ipv6.includedRoutes = [NEIPv6Route.default()]
         settings.ipv6Settings = ipv6
         settings.dnsSettings = NEDNSSettings(servers: ["172.19.0.2"])
-        settings.mtu = 1280
+        settings.mtu = NSNumber(value: mtu)
         return settings
     }
 
