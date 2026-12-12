@@ -1,7 +1,6 @@
 import Foundation
 import NetworkExtension
 import ArmanCore
-import HevSocks5Tunnel
 
 /// iOS system-owned VPN extension. The Go daemon stays available to the
 /// Flutter UI through the App Group; packet routing is enabled on demand.
