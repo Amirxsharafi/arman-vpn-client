@@ -28,7 +28,7 @@ the iOS tunnel is already working.
   point, but it only builds that dependency; it does not build the complete
   hev/lwIP/yaml library or create an iOS extension.
 
-## Proposed data plane
+## Current implementation checkpoint (2026-12-12)\n\n- Added `app/ios/PacketTunnel/HevPacketFlowBridge.swift` as the first Swift adapter implementation. It creates an AF_UNIX/SOCK_DGRAM socket pair, frames packets with the four-byte address-family prefix, runs the blocking Hev entry point away from the DispatchSource queue, and uses a nonblocking Swift-side descriptor for packet draining. This is a source-level prototype only: it is not yet part of an Xcode Packet Tunnel target and has not been compiled or exercised on an iPhone.\n- Updated `build-ios.sh` to publish `hev-main.h` as `HevSocks5Tunnel.h` with a framework module map, so Swift can import the stable C entry points once the framework is linked. The updated XCFramework packaging is awaiting CI validation.\n\n## Proposed data plane
 
 Use a Unix datagram socket pair owned by the Packet Tunnel extension. A new
 `build-ios.sh` script now attempts to compile the complete vendored hev,
