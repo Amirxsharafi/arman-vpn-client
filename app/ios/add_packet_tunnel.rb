@@ -13,7 +13,7 @@ end
 packet_group = project.main_group.find_subpath("PacketTunnel", true)
 packet_group.set_path("PacketTunnel")
 %w[PacketTunnelProvider.swift].each do |name|
-  path = "PacketTunnel/#{name}"
+  path = name
   file_ref = packet_group.files.find { |file| file.path == path }\n  file_ref ||= packet_group.new_file(path)\n  target.source_build_phase.add_file_reference(file_ref, true) unless\n    target.source_build_phase.files_references.include?(file_ref)
 end
 
