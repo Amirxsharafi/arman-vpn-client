@@ -1,0 +1,57 @@
+name: iOS simulator build
+
+on:
+  push:
+    branches: [ios-port]
+    paths:
+      - 'app/**'
+      - '.github/workflows/ios.yml'
+      - 'core/**'
+  pull_request:
+    branches: [ios-port]
+    paths:
+      - 'app/**'
+      - '.github/workflows/ios.yml'
+      - 'core/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.50.2
+
+jobs:
+  ios-simulator:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Generate the Flutter iOS host project
+        working-directory: app
+        run: flutter create --platforms=ios --project-name arman_vpn .
+      - name: Resolve Flutter packages
+        working-directory: app
+        run: flutter pub get
+      - name: Analyze Dart sources
+        working-directory: app
+        run: flutter analyze
+      - name: Build unsigned iOS simulator app
+        working-directory: app
+        run: flutter build ios --simulator --no-codesign
+      - name: Upload simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: arman-vpn-ios-simulator
+          path: app/build/ios/iphonesimulator/Runner.app
+          if-no-files-found: error
+          retention-days: 7
