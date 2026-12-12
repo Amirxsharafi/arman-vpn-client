@@ -5,7 +5,6 @@ package mobile
 import (
 	"errors"
 
-	"github.com/armanlife/arman-vpn-client/core/internal/service"
 )
 
 // TunSocksConfig opens the daemon's authenticated SOCKS5 listener and returns
@@ -37,6 +36,3 @@ func CloseTunListener() {
 	StopTun()
 }
 
-// Keep service imported in this iOS-only file's API documentation context;
-// gomobile exports only the functions above.
-var _ *service.Daemon
