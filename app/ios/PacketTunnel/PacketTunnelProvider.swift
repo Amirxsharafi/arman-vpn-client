@@ -35,7 +35,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             return
         }
 
-        if on && bridge != nil {\n            completionHandler?(Data("ok".utf8))\n            return\n        }\n\n        if !on {
+        if on && bridge != nil {
+            completionHandler?(Data("ok".utf8))
+            return
+        }
+
+        if !on {
             bridge?.stop()
             bridge = nil
             MobileCloseTunListener()
@@ -48,7 +53,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
         MobileSetOn(true)
         var coreError: NSError?
-        let configuredMTU = MobileTunMTU()\n        let mtu = configuredMTU > 0 ? configuredMTU : 1280\n        let socksConfig = MobileTunSocksConfig(mtu, &coreError)
+        let configuredMTU = MobileTunMTU()
+        let mtu = configuredMTU > 0 ? configuredMTU : 1280
+        let socksConfig = MobileTunSocksConfig(mtu, &coreError)
         if let coreError {
             MobileSetOn(false)
             completionHandler?(Data(coreError.localizedDescription.utf8))
