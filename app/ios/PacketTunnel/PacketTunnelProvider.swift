@@ -3,8 +3,8 @@ import NetworkExtension
 import ArmanCore
 import HevSocks5Tunnel
 
-/// iOS system-owned VPN extension. The Go daemon and the packet adapter
-/// live in this process; both app targets share persistent data via App Group.
+/// iOS system-owned VPN extension. The Go daemon stays available to the
+/// Flutter UI through the App Group; packet routing is enabled on demand.
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var bridge: HevPacketFlowBridge?
 
@@ -15,48 +15,69 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             completionHandler(providerError(1, "The shared App Group container is unavailable."))
             return
         }
-
         do { try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true) }
         catch { completionHandler(error); return }
 
         var coreError: NSError?
-        guard MobileStart(shared.path, true, &coreError) else {
+        guard MobileStart(shared.path, false, &coreError) else {
             completionHandler(coreError ?? providerError(2, "The VPN core could not start."))
             return
         }
+        // No default routes are installed until the user turns the VPN on.
+        completionHandler(nil)
+    }
 
-        let socksConfig = MobileTunSocksConfig(1280, &coreError)
-        if let coreError {
-            MobileStop()
-            completionHandler(coreError)
+    override func handleAppMessage(_ messageData: Data,
+                                   completionHandler: ((Data?) -> Void)? = nil) {
+        guard let message = try? JSONSerialization.jsonObject(with: messageData) as? [String: Any],
+              let on = message["on"] as? Bool else {
+            completionHandler?(Data("invalid request".utf8))
             return
         }
 
-        let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
-        let ipv4 = NEIPv4Settings(addresses: ["198.18.0.1"], subnetMasks: ["255.255.0.0"])
-        ipv4.includedRoutes = [NEIPv4Route.default()]
-        settings.ipv4Settings = ipv4
-        let ipv6 = NEIPv6Settings(addresses: ["fd00::1"], networkPrefixLengths: [64])
-        ipv6.includedRoutes = [NEIPv6Route.default()]
-        settings.ipv6Settings = ipv6
-        settings.dnsSettings = NEDNSSettings(servers: ["172.19.0.2"])
-        settings.mtu = 1280
+        if !on {
+            bridge?.stop()
+            bridge = nil
+            MobileCloseTunListener()
+            MobileSetOn(false)
+            setTunnelNetworkSettings(nil) { error in
+                completionHandler?(Data((error?.localizedDescription ?? "ok").utf8))
+            }
+            return
+        }
 
-        setTunnelNetworkSettings(settings) { [weak self] error in
+        MobileSetOn(true)
+        var coreError: NSError?
+        let socksConfig = MobileTunSocksConfig(1280, &coreError)
+        if let coreError {
+            MobileSetOn(false)
+            completionHandler?(Data(coreError.localizedDescription.utf8))
+            return
+        }
+
+        setTunnelNetworkSettings(makeNetworkSettings()) { [weak self] error in
             guard let self else {
                 MobileStop()
-                completionHandler(providerError(3, "The tunnel provider was released."))
+                completionHandler?(Data("provider unavailable".utf8))
                 return
             }
-            if let error { MobileStop(); completionHandler(error); return }
+            if let error {
+                MobileCloseTunListener()
+                MobileSetOn(false)
+                completionHandler?(Data(error.localizedDescription.utf8))
+                return
+            }
             let packetBridge = HevPacketFlowBridge(packetFlow: self.packetFlow)
             do {
                 try packetBridge.start(configuration: socksConfig)
                 self.bridge = packetBridge
-                completionHandler(nil)
+                completionHandler?(Data("ok".utf8))
             } catch {
-                MobileStop()
-                self.setTunnelNetworkSettings(nil) { _ in completionHandler(error) }
+                MobileCloseTunListener()
+                MobileSetOn(false)
+                self.setTunnelNetworkSettings(nil) { _ in
+                    completionHandler?(Data(error.localizedDescription.utf8))
+                }
             }
         }
     }
@@ -67,6 +88,19 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         bridge = nil
         MobileStop()
         setTunnelNetworkSettings(nil) { _ in completionHandler() }
+    }
+
+    private func makeNetworkSettings() -> NEPacketTunnelNetworkSettings {
+        let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
+        let ipv4 = NEIPv4Settings(addresses: ["198.18.0.1"], subnetMasks: ["255.255.0.0"])
+        ipv4.includedRoutes = [NEIPv4Route.default()]
+        settings.ipv4Settings = ipv4
+        let ipv6 = NEIPv6Settings(addresses: ["fd00::1"], networkPrefixLengths: [64])
+        ipv6.includedRoutes = [NEIPv6Route.default()]
+        settings.ipv6Settings = ipv6
+        settings.dnsSettings = NEDNSSettings(servers: ["172.19.0.2"])
+        settings.mtu = 1280
+        return settings
     }
 
     private func providerError(_ code: Int, _ message: String) -> NSError {
