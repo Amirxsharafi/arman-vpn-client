@@ -143,7 +143,10 @@ abstract final class CoreLocator {
     if (portable || os == 'windows') return '$exeDir${sep}user-data';
     final home = env['HOME'] ?? env['USERPROFILE'] ?? exeDir;
     return switch (os) {
-      'macos' => '$home/Library/Application Support/$appFolder',
+      // iOS apps run inside a sandbox whose HOME is the app container.
+      // Application Support is persistent and backed up by iOS; unlike the
+      // Linux XDG path, it is a valid writable location on iPhone/iPad.
+      'macos' || 'ios' => '$home/Library/Application Support/$appFolder',
       _ => '${env['XDG_DATA_HOME'] ?? '$home/.local/share'}/$linuxFolder',
     };
   }
