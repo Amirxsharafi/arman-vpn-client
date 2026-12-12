@@ -17,11 +17,12 @@ packet_group.set_path("PacketTunnel")
   file_ref = packet_group.files.find { |file| file.path == path }\n  file_ref ||= packet_group.new_file(path)\n  target.source_build_phase.add_file_reference(file_ref, true) unless\n    target.source_build_phase.files_references.include?(file_ref)
 end
 
-framework_path = "Frameworks/HevSocks5Tunnel.xcframework"
-framework_ref = project.frameworks_group.files.find { |file| file.path == framework_path }
-framework_ref ||= project.frameworks_group.new_file(framework_path)
-target.frameworks_build_phase.add_file_reference(framework_ref, true) unless
-  target.frameworks_build_phase.files_references.include?(framework_ref)
+["Frameworks/HevSocks5Tunnel.xcframework", "Frameworks/ArmanCore.xcframework"].each do |framework_path|
+  framework_ref = project.frameworks_group.files.find { |file| file.path == framework_path }
+  framework_ref ||= project.frameworks_group.new_file(framework_path)
+  target.frameworks_build_phase.add_file_reference(framework_ref, true) unless
+    target.frameworks_build_phase.files_references.include?(framework_ref)
+end
 
 target.build_configurations.each do |config|
   settings = config.build_settings
