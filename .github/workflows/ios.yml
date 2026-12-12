@@ -47,6 +47,10 @@ jobs:
       - name: Build the Go core for iOS
         working-directory: core
         run: gomobile bind -target=ios -o "$RUNNER_TEMP/ArmanCore.xcframework" ./mobile
+      - name: Verify iOS packet-tunnel API is exported
+        run: |
+          grep -R "TunSocksConfig" "$RUNNER_TEMP/ArmanCore.xcframework"
+          grep -R "CloseTunListener" "$RUNNER_TEMP/ArmanCore.xcframework"
       - name: Upload the iOS Go framework
         uses: actions/upload-artifact@v4
         with:
