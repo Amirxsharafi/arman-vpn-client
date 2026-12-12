@@ -69,9 +69,23 @@ mkdir -p "$OUT"
 build_one iphoneos arm64 -miphoneos-version-min=15.0 ios-arm64
 build_one iphonesimulator arm64 -mios-simulator-version-min=15.0 simulator-arm64
 
+# Publish a small, stable C interface for the Swift Packet Tunnel extension.
+# Keep the public header independent of Hev's internal headers.
+mkdir -p "$OUT/Headers"
+cp "$SRC/hev-main.h" "$OUT/Headers/HevSocks5Tunnel.h"
+cat > "$OUT/Headers/module.modulemap" <<'MODULE'
+framework module HevSocks5Tunnel {
+  umbrella header "HevSocks5Tunnel.h"
+  export *
+  module * { export * }
+}
+MODULE
+
 xcodebuild -create-xcframework \
   -library "$OUT/lib-ios-arm64/libhev-socks5-tunnel.a" \
+  -headers "$OUT/Headers" \
   -library "$OUT/lib-simulator-arm64/libhev-socks5-tunnel.a" \
+  -headers "$OUT/Headers" \
   -output "$OUT/HevSocks5Tunnel.xcframework"
 
 echo "Created $OUT/HevSocks5Tunnel.xcframework"
