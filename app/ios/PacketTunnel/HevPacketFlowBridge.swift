@@ -14,6 +14,9 @@ private func hevTunnelMainFromString(
 @_silgen_name("hev_socks5_tunnel_quit")
 private func hevTunnelQuit()
 
+@_silgen_name("hev_socks5_tunnel_is_running")
+private func hevTunnelIsRunning() -> Int32
+
 /// Bridges NetworkExtension packet flow to Hev using a Unix datagram socket pair.
 /// Each datagram starts with a four-byte network-order address-family prefix.
 final class HevPacketFlowBridge {
@@ -33,7 +36,7 @@ final class HevPacketFlowBridge {
     private var pendingPackets: [Data] = []
     private var pendingPacketIndex = 0
     private var pendingBytes = 0
-    private let stopped = DispatchSemaphore(value: 0)
+    private let runnerExited = DispatchGroup()
     private var runnerStarted = false
     private var stopping = false
 
@@ -85,13 +88,17 @@ final class HevPacketFlowBridge {
         retrySource = retry
         retry.resume()
 
+        runnerExited.enter()
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
+            defer { self.runnerExited.leave() }
             let bytes = Array(configuration.utf8)
-            bytes.withUnsafeBufferPointer { buffer in
-                _ = hevTunnelMainFromString(buffer.baseAddress, UInt32(buffer.count), self.hevFD)
+            let result = bytes.withUnsafeBufferPointer { buffer in
+                hevTunnelMainFromString(buffer.baseAddress, UInt32(buffer.count), self.hevFD)
             }
-            self.stopped.signal()
+            if result != 0 {
+                NSLog("Hev tunnel exited with error: %d", result)
+            }
         }
         readPacketsFromNetworkExtension()
     }
@@ -199,12 +206,21 @@ final class HevPacketFlowBridge {
         retrySource?.cancel()
         retrySource = nil
         readSource?.cancel()
-        hevTunnelQuit()
+
+        // The native entry point performs configuration and tunnel initialization
+        // before it marks the worker as running. Calling quit during that window
+        // can set Hev's stop flag before its synchronization channel is ready.
+        // Wait until it is running or has already returned before requesting stop.
+        while runnerExited.wait(timeout: .now()) == .timedOut && hevTunnelIsRunning() == 0 {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        if hevTunnelIsRunning() != 0 {
+            hevTunnelQuit()
+        }
 
         // The native runner owns hevFD until its blocking entry point returns.
-        // Never close either endpoint after a timeout: doing so could leave
-        // Hev using a descriptor that the OS has already recycled.
-        stopped.wait()
+        // Do not close descriptors while it can still be using them.
+        runnerExited.wait()
 
         readSource = nil
         // Drain any DispatchSource handler already executing before closing
