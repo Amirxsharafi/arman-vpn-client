@@ -100,8 +100,10 @@ final class HevPacketFlowBridge {
         retry.resume()
 
         runnerExited.enter()
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self else { return }
+        // Keep the bridge alive for the full lifetime of the blocking native
+        // call. A weak capture here can make deinit wait forever on runnerExited
+        // if the object is released while the native call is still starting.
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
             defer { self.runnerExited.leave() }
             let bytes = Array(configuration.utf8)
             let result = bytes.withUnsafeBufferPointer { buffer in
@@ -170,6 +172,9 @@ final class HevPacketFlowBridge {
             if result == packet.count {
                 pendingBytes -= packet.count
                 pendingPacketIndex += 1
+                continue
+            }
+            if result < 0 && errno == EINTR {
                 continue
             }
             if result < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) {
