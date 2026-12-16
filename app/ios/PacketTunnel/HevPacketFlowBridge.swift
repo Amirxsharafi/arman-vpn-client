@@ -27,6 +27,12 @@ final class HevPacketFlowBridge {
     private var hevFD: Int32 = -1
     private var flowFD: Int32 = -1
     private var readSource: DispatchSourceRead?
+    private var retrySource: DispatchSourceTimer?
+    // Bound queued packets so a stalled native tunnel cannot grow the extension indefinitely.
+    private let maxPendingBytes = 4 * 1024 * 1024
+    private var pendingPackets: [Data] = []
+    private var pendingPacketIndex = 0
+    private var pendingBytes = 0
     private let stopped = DispatchSemaphore(value: 0)
     private var runnerStarted = false
     private var stopping = false
@@ -71,6 +77,14 @@ final class HevPacketFlowBridge {
         readSource = source
         source.resume()
 
+        // Retry packets when the non-blocking datagram socket temporarily applies backpressure.
+        // A timer avoids a permanently-active writable source when the queue is empty.
+        let retry = DispatchSource.makeTimerSource(queue: queue)
+        retry.schedule(deadline: .now() + .milliseconds(10), repeating: .milliseconds(10))
+        retry.setEventHandler { [weak self] in self?.flushPendingPackets() }
+        retrySource = retry
+        retry.resume()
+
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             let bytes = Array(configuration.utf8)
@@ -86,23 +100,61 @@ final class HevPacketFlowBridge {
         guard !stopping else { return }
         packetFlow.readPackets { [weak self] packets, protocols in
             guard let self, !self.stopping else { return }
-            for (index, packet) in packets.enumerated() {
-                guard index < protocols.count, !packet.isEmpty else { continue }
-                let family = protocols[index].int32Value
-                guard family == AF_INET || family == AF_INET6 else { continue }
-                var framed = Data()
-                var networkFamily = UInt32(family).bigEndian
-                withUnsafeBytes(of: &networkFamily) { framed.append(contentsOf: $0) }
-                framed.append(packet)
-                framed.withUnsafeBytes { rawBuffer in
-                    guard let base = rawBuffer.baseAddress else { return }
-                    let sent = send(self.flowFD, base, rawBuffer.count, 0)
-                    if sent < 0 && errno != EAGAIN && errno != EWOULDBLOCK {
-                        NSLog("Hev packet bridge send failed: %d", errno)
+            self.queue.async {
+                guard !self.stopping else { return }
+                for (index, packet) in packets.enumerated() {
+                    guard index < protocols.count, !packet.isEmpty else { continue }
+                    let family = protocols[index].int32Value
+                    guard family == AF_INET || family == AF_INET6 else { continue }
+                    var framed = Data()
+                    var networkFamily = UInt32(family).bigEndian
+                    withUnsafeBytes(of: &networkFamily) { framed.append(contentsOf: $0) }
+                    framed.append(packet)
+
+                    // Keep a strict memory bound. If the tunnel remains blocked,
+                    // discard the newest packet rather than accumulating without limit.
+                    guard framed.count <= self.maxPendingBytes - self.pendingBytes else {
+                        NSLog("Hev packet bridge queue full; dropping packet")
+                        continue
                     }
+                    self.pendingPackets.append(framed)
+                    self.pendingBytes += framed.count
                 }
+                self.flushPendingPackets()
             }
             self.readPacketsFromNetworkExtension()
+        }
+    }
+
+    /// Runs only on queue. Preserve datagram boundaries and retry EAGAIN without
+    /// blocking NetworkExtension's packet-read callback.
+    private func flushPendingPackets() {
+        while pendingPacketIndex < pendingPackets.count {
+            let packet = pendingPackets[pendingPacketIndex]
+            let result = packet.withUnsafeBytes { rawBuffer -> Int in
+                guard let base = rawBuffer.baseAddress else { return -1 }
+                return send(flowFD, base, rawBuffer.count, 0)
+            }
+            if result == packet.count {
+                pendingBytes -= packet.count
+                pendingPacketIndex += 1
+                continue
+            }
+            if result < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) {
+                break
+            }
+            NSLog("Hev packet bridge send failed: %d", result < 0 ? errno : EIO)
+            pendingBytes -= packet.count
+            pendingPacketIndex += 1
+        }
+
+        if pendingPacketIndex == pendingPackets.count {
+            pendingPackets.removeAll(keepingCapacity: true)
+            pendingPacketIndex = 0
+            pendingBytes = 0
+        } else if pendingPacketIndex > 64 {
+            pendingPackets.removeFirst(pendingPacketIndex)
+            pendingPacketIndex = 0
         }
     }
 
@@ -135,7 +187,18 @@ final class HevPacketFlowBridge {
     /// Stops Hev before closing the two socket descriptors owned by this bridge.
     func stop() {
         guard runnerStarted, !stopping else { return }
-        stopping = true
+        let shouldStop = queue.sync {
+            guard !stopping else { return false }
+            stopping = true
+            pendingPackets.removeAll()
+            pendingPacketIndex = 0
+            pendingBytes = 0
+            return true
+        }
+        guard shouldStop else { return }
+        retrySource?.cancel()
+        retrySource = nil
+        readSource?.cancel()
         hevTunnelQuit()
 
         // The native runner owns hevFD until its blocking entry point returns.
@@ -143,7 +206,6 @@ final class HevPacketFlowBridge {
         // Hev using a descriptor that the OS has already recycled.
         stopped.wait()
 
-        readSource?.cancel()
         readSource = nil
         // Drain any DispatchSource handler already executing before closing
         // the descriptor it watches.
