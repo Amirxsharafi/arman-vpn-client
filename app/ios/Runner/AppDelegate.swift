@@ -55,18 +55,49 @@ import NetworkExtension
                 manager.loadFromPreferences { loadError in
                     if let loadError { result(FlutterError(code: "vpn_load", message: loadError.localizedDescription, details: nil)); return }
                     let status = manager.connection.status
-                    if status == .connected || status == .connecting || status == .reasserting {
+                    if status == .connected {
                         result(nil)
                         return
                     }
                     do {
-                        try manager.connection.startVPNTunnel()
-                        result(nil)
+                        if status != .connecting && status != .reasserting {
+                            try manager.connection.startVPNTunnel()
+                        }
+                        self.waitForTunnelConnection(manager: manager, startedAt: Date(), result: result)
                     } catch {
                         result(FlutterError(code: "vpn_start", message: error.localizedDescription, details: nil))
                     }
                 }
             }
+        }
+    }
+
+    // Do not report success merely because startVPNTunnel() was accepted.
+    // The Flutter layer sends its first provider message immediately afterwards,
+    // so wait until the extension is actually connected.
+    private func waitForTunnelConnection(
+        manager: NETunnelProviderManager,
+        startedAt: Date,
+        result: @escaping FlutterResult
+    ) {
+        if manager.connection.status == .connected {
+            result(nil)
+            return
+        }
+        if Date().timeIntervalSince(startedAt) >= 30 {
+            result(FlutterError(
+                code: "vpn_connect_timeout",
+                message: "Packet Tunnel did not become connected within 30 seconds",
+                details: nil
+            ))
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard let self else {
+                result(FlutterError(code: "unavailable", message: "App delegate unavailable", details: nil))
+                return
+            }
+            self.waitForTunnelConnection(manager: manager, startedAt: startedAt, result: result)
         }
     }
 
