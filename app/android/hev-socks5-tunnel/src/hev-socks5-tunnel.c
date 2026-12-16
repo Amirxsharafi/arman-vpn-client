@@ -893,6 +893,12 @@ hev_socks5_tunnel_run (void)
     return 0;
 }
 
+int
+hev_socks5_tunnel_is_running (void)
+{
+    return READ_ONCE (run);
+}
+
 void
 hev_socks5_tunnel_stop (void)
 {
