@@ -20,9 +20,20 @@ private func hevTunnelIsRunning() -> Int32
 /// Bridges NetworkExtension packet flow to Hev using a Unix datagram socket pair.
 /// Each datagram starts with a four-byte network-order address-family prefix.
 final class HevPacketFlowBridge {
-    enum BridgeError: Error {
+    enum BridgeError: LocalizedError {
         case socketPairFailed(Int32)
         case tunnelAlreadyStarted
+        case nativeStartupFailed
+        case nativeStartupTimeout
+
+        var errorDescription: String? {
+            switch self {
+            case .socketPairFailed(let code): return "Could not create packet bridge socket pair (errno \(code))."
+            case .tunnelAlreadyStarted: return "The packet bridge has already been started."
+            case .nativeStartupFailed: return "The native tunnel failed during initialization."
+            case .nativeStartupTimeout: return "The native tunnel did not become ready in time."
+            }
+        }
     }
 
     private let packetFlow: NEPacketTunnelFlow
@@ -99,6 +110,20 @@ final class HevPacketFlowBridge {
             if result != 0 {
                 NSLog("Hev tunnel exited with error: %d", result)
             }
+        }
+
+        // Do not tell NetworkExtension that startup succeeded until Hev has
+        // parsed its configuration, initialized its event channel and entered
+        // the running state. An early native return is a real startup failure.
+        let startupDeadline = Date().addingTimeInterval(5)
+        while hevTunnelIsRunning() == 0 {
+            if runnerExited.wait(timeout: .now()) == .success {
+                throw BridgeError.nativeStartupFailed
+            }
+            guard Date() < startupDeadline else {
+                throw BridgeError.nativeStartupTimeout
+            }
+            Thread.sleep(forTimeInterval: 0.01)
         }
         readPacketsFromNetworkExtension()
     }
