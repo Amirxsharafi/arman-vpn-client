@@ -42,6 +42,21 @@ final class HevPacketFlowBridge {
         }
         hevFD = descriptors[0]
         flowFD = descriptors[1]
+
+        // A closed peer must become an ordinary send error, not SIGPIPE.
+        // Hev also ignores SIGPIPE during initialization, but configure both
+        // endpoints here so the bridge is safe before its runner starts.
+        var noSignal: Int32 = 1
+        guard setsockopt(hevFD, SOL_SOCKET, SO_NOSIGPIPE, &noSignal,
+                         socklen_t(MemoryLayout<Int32>.size)) == 0,
+              setsockopt(flowFD, SOL_SOCKET, SO_NOSIGPIPE, &noSignal,
+                         socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+            let error = errno
+            close(hevFD); close(flowFD)
+            hevFD = -1; flowFD = -1
+            throw BridgeError.socketPairFailed(error)
+        }
+
         let currentFlags = fcntl(flowFD, F_GETFL)
         guard currentFlags >= 0, fcntl(flowFD, F_SETFL, currentFlags | O_NONBLOCK) == 0 else {
             let error = errno
@@ -122,9 +137,17 @@ final class HevPacketFlowBridge {
         guard runnerStarted, !stopping else { return }
         stopping = true
         hevTunnelQuit()
-        _ = stopped.wait(timeout: .now() + 3)
+
+        // The native runner owns hevFD until its blocking entry point returns.
+        // Never close either endpoint after a timeout: doing so could leave
+        // Hev using a descriptor that the OS has already recycled.
+        stopped.wait()
+
         readSource?.cancel()
         readSource = nil
+        // Drain any DispatchSource handler already executing before closing
+        // the descriptor it watches.
+        queue.sync {}
         if hevFD >= 0 { close(hevFD); hevFD = -1 }
         if flowFD >= 0 { close(flowFD); flowFD = -1 }
         runnerStarted = false
