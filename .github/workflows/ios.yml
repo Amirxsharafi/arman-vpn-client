@@ -93,3 +93,13 @@ jobs:
           path: app/build/ios/iphonesimulator/Runner.app
           if-no-files-found: error
           retention-days: 7
+      - name: Build unsigned iOS device app
+        working-directory: app
+        run: flutter build ios --no-codesign
+      - name: Upload device app
+        uses: actions/upload-artifact@v4
+        with:
+          name: arman-vpn-ios-device
+          path: app/build/ios/iphoneos/Runner.app
+          if-no-files-found: error
+          retention-days: 7
